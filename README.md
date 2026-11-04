@@ -22,6 +22,16 @@ The Burn model's only job is to re-rank those three colliding pairs from the
 surrounding plain text (e.g. `001` in `HELLO` is `L`, not `Q`). It never changes
 an unambiguous result.
 
+## Training corpus
+
+The gold hand-picked corpus (common English, French and Spanish words and
+sentences) lives in [`src/training.rs`](src/training.rs). It is augmented with
+~7,500 small sentences mined from the Hugging Face dataset
+[`sentence-transformers/parallel-sentences-news-commentary`](https://huggingface.co/datasets/sentence-transformers/parallel-sentences-news-commentary)
+(en-fr + en-es), stored as text under [`corpus/`](corpus) and refreshed with
+[`corpus/extract.py`](corpus/extract.py) (transliteration + dedup + filtering,
+2500 lines per language).
+
 ## Usage
 
 ```
@@ -46,10 +56,15 @@ Commands: `:to`, `:from`, `:auto`, `:table`, `:map <c>`, `:help`, `:quit`.
 
 The Burn ranker is trained once and its weights are published in the repo as
 [`weights/ranker.burnpack`](weights/ranker.burnpack) (burnpack format, embedded into
-the binary with `include_bytes!`). To retrain and republish:
+the binary with `include_bytes!`). Its training corpus — the hand-picked lists in
+[`src/training.rs`](src/training.rs) plus the news-commentary sentences under
+[`corpus/`](corpus), ~90k training examples in total — and the recipe (hidden
+256, mini-batches with seeded shuffling, linear learning-rate decay) live in
+[`src/model.rs`](src/model.rs). To retrain and republish (release is much
+faster; it is also the profile the weights ship from):
 
 ```
-cargo run --example retrain
+cargo run --release --example retrain
 ```
 
 ## Tests
@@ -57,3 +72,6 @@ cargo run --example retrain
 ```
 cargo test
 ```
+
+Non-regression tests only pin collision failures; everything else is
+deterministic table behavior.

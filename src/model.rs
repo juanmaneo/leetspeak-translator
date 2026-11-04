@@ -9,7 +9,7 @@
 //! It is a character-level residual MLP: a sliding window of the decoded plain text is hashed
 //! into one-hot features, and a small network predicts which side of the collision each slot
 //! takes. Training data is generated from the table plus a built-in word list, so the model is
-//! self-contained and trains in a second on the pure-Rust `flex` backend.
+//! self-contained and trains in well under a minute on the pure-Rust `flex` backend.
 //!
 //! The model never changes a deterministic result: it only chooses between letters that
 //! already share a code. Its weights are trained once (see `examples/retrain.rs`) and
@@ -134,7 +134,7 @@ pub type Example = (Features, usize);
 /// Model configuration.
 #[derive(Config, Debug)]
 pub struct RankerConfig {
-    #[config(default = 128)]
+    #[config(default = 256)]
     pub hidden: usize,
 }
 
@@ -257,10 +257,17 @@ impl Resolver<'_> {
     }
 }
 
-/// Default number of passes over the training set.
-pub const DEFAULT_EPOCHS: usize = 30;
+/// Default number of passes over the training set. Training is mini-batched, so this is
+/// also what gives the optimizer most of its updates.
+pub const DEFAULT_EPOCHS: usize = 100;
 
 /// Trains a ranker on `examples`, deterministically for a given `seed`.
+///
+/// The corpus is walked in shuffled mini-batches: one full-batch step per epoch makes almost no
+/// progress now that the corpus holds tens of thousands of examples, while batched passes give
+/// the optimizer many updates for the same arithmetic. Shuffling matters as much — without it
+/// the last language's batches would dominate every epoch's final updates. The shuffle is a
+/// seeded LCG over batch indices, so a given seed always produces the same weights.
 pub fn train(examples: &[Example], epochs: usize, seed: u64) -> Ranker {
     let device = Device::default().autodiff();
     device.seed(seed);
@@ -273,26 +280,59 @@ pub fn train(examples: &[Example], epochs: usize, seed: u64) -> Ranker {
         return model.valid();
     }
 
-    let batch = examples.len();
-    let mut features = Vec::with_capacity(batch * CONTEXT * 2 * VOCAB);
-    let mut labels = Vec::with_capacity(batch);
-    for (window, class) in examples {
-        features.extend(window.one_hot());
-        labels.push(*class as i64);
-    }
-    let input: Tensor<2> = Tensor::from_data(
-        TensorData::new(features, [batch, CONTEXT * 2 * VOCAB]),
-        &device,
-    );
-    // Targets are class indices; `one_hot` lifts them to the distributions the loss expects.
-    let targets: Tensor<1, Int> = Tensor::from_data(TensorData::new(labels, [batch]), &device);
+    const BATCH: usize = 512;
+    let batches: Vec<(Tensor<2>, Tensor<1, Int>)> = examples
+        .chunks(BATCH)
+        .map(|chunk| {
+            let mut features = Vec::with_capacity(chunk.len() * CONTEXT * 2 * VOCAB);
+            let mut labels = Vec::with_capacity(chunk.len());
+            for (window, class) in chunk {
+                features.extend(window.one_hot());
+                labels.push(*class as i64);
+            }
+            let input: Tensor<2> = Tensor::from_data(
+                TensorData::new(features, [chunk.len(), CONTEXT * 2 * VOCAB]),
+                &device,
+            );
+            // Targets are class indices; `one_hot` lifts them to the distributions the loss
+            // expects.
+            let targets: Tensor<1, Int> =
+                Tensor::from_data(TensorData::new(labels, [chunk.len()]), &device);
+            (input, targets)
+        })
+        .collect();
 
-    for _ in 0..epochs {
-        let logits = model.forward(input.clone());
-        let probs = targets.clone().one_hot::<2>(2).float();
-        let loss = burn::tensor::loss::cross_entropy_with_logits(logits, probs);
-        let grads = GradientsParams::from_grads(loss.backward(), &model);
-        model = optimizer.step(0.05, model, grads);
+    let mut rng = seed | 1;
+    let mut random = move || {
+        rng = rng
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (rng >> 33) as usize
+    };
+
+    /// Learning rate at the start of training; decays linearly to zero across the epochs so the
+    /// competing collision neighborhoods settle instead of trading places between updates.
+    const LEARNING_RATE: f64 = 0.05;
+
+    for epoch in 0..epochs {
+        // Fisher-Yates over the batch indices: reproducible, and language blocks never land
+        // last-epoch last-batch.
+        let mut order: Vec<usize> = (0..batches.len()).collect();
+        for i in (1..order.len()).rev() {
+            let j = random() % (i + 1);
+            order.swap(i, j);
+        }
+        // Linear decay to zero: the last epochs freeze the solution at the best compromise
+        // between the colliding neighbourhoods.
+        let decay = 1.0 - epoch as f64 / epochs.max(1) as f64;
+        for &batch in &order {
+            let (input, targets) = &batches[batch];
+            let logits = model.forward(input.clone());
+            let probs = targets.clone().one_hot::<2>(2).float();
+            let loss = burn::tensor::loss::cross_entropy_with_logits(logits, probs);
+            let grads = GradientsParams::from_grads(loss.backward(), &model);
+            model = optimizer.step(LEARNING_RATE * decay, model, grads);
+        }
     }
 
     model.valid()

@@ -1,8 +1,9 @@
 //! Regenerates the published model weights.
 //!
-//! Run with `cargo run --example retrain`. It trains the collision ranker on the bundled
-//! dictionary and overwrites `weights/ranker.burnpack`, which the library embeds with
-//! `include_bytes!` — so the weights are part of the code and no training happens at
+//! Run with `cargo run --release --example retrain` (release is not required, but the flex
+//! backend is much slower in an unoptimized build). It trains the collision ranker on the
+//! bundled dictionary and overwrites `weights/ranker.burnpack`, which the library embeds
+//! with `include_bytes!` — so the weights are part of the code and no training happens at
 //! startup.
 
 use leetspeak_translator::dico::Dico;
