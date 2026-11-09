@@ -6,8 +6,8 @@
 //! `P`/`U` -> `011`). The decoder resolves those to the first letter; this model re-ranks the
 //! two candidates of each collision slot from the neighbouring plain text.
 //!
-//! It is a character-level residual MLP: a sliding window of the decoded plain text is hashed
-//! into one-hot features, and a small network predicts which side of the collision each slot
+//! It is a character-level MLP: a window of the decoded plain text, cut at the word boundaries,
+//! is one-hot encoded, and a small network predicts which side of the collision each slot
 //! takes. Training data is generated from the table plus a built-in word list, so the model is
 //! self-contained and trains in well under a minute on the pure-Rust `flex` backend.
 //!
@@ -100,18 +100,17 @@ pub struct Features {
 
 impl Features {
     /// Features for a colliding code at `position` of `text`.
+    ///
+    /// The window stops at the word boundary on each side: it keeps the boundary character
+    /// itself (so a lone `I` still differs from a French `D'` or `L'`) and pads past it. The
+    /// neighbouring words say almost nothing about which letter a word holds, and letting them
+    /// in made every new sentence an unseen window: the model memorized `TODAY I AM` yet read
+    /// `YEAH I AM` as `YEAH D AM`.
     pub fn build(code: &str, text: &[char], position: usize) -> Self {
         let mut window = [0usize; CONTEXT * 2];
-        for (slot, offset) in (0..CONTEXT).enumerate() {
-            if let Some(ch) = position.checked_sub(offset + 1).map(|i| text[i]) {
-                window[slot] = index_of(ch);
-            }
-        }
-        for (slot, offset) in (0..CONTEXT).enumerate() {
-            if let Some(ch) = text.get(position + offset + 1) {
-                window[CONTEXT + slot] = index_of(*ch);
-            }
-        }
+        let (left, right) = window.split_at_mut(CONTEXT);
+        fill_to_boundary(left, text[..position].iter().rev());
+        fill_to_boundary(right, text.iter().skip(position + 1));
         Self {
             code: code.to_string(),
             window,
@@ -125,6 +124,17 @@ impl Features {
             out[slot * VOCAB + index] = 1.0;
         }
         out
+    }
+}
+
+/// Writes `chars` into `slots`, closest first, up to and including the first character that
+/// ends the word; the slots past it stay padding.
+fn fill_to_boundary<'a>(slots: &mut [usize], chars: impl Iterator<Item = &'a char>) {
+    for (slot, ch) in slots.iter_mut().zip(chars) {
+        *slot = index_of(*ch);
+        if !ch.is_alphabetic() {
+            break;
+        }
     }
 }
 

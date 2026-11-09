@@ -212,6 +212,37 @@ fn regression_standalone_pronoun_i_decodes_as_i() {
 }
 
 #[test]
+fn regression_pronoun_i_in_any_neighbourhood() {
+    let mut chat = chat_with_weights();
+
+    // The window used to span the neighbouring words, so the lone `I` was only right in
+    // the sentences the model had memorized.
+    for sentence in [
+        "IT IS THIS TIME OF THE YEAR AGAIN. YEAH I AM OLD 40 + 1 = 41 HERE ARE SOME STUFF",
+        "I THINK I CAN",
+        "WELL I GUESS I WILL",
+        "HE AND I ARE",
+        "SO I SAID",
+        "OH I SEE",
+        "CAN I GO",
+    ] {
+        let Response::Reply(encoded) = chat.handle(sentence) else {
+            panic!("expected an encoding of {sentence:?}");
+        };
+        chat.handle(":from");
+        let Response::Reply(decoded) = chat.handle(&encoded) else {
+            panic!("expected a decoding of {encoded:?}");
+        };
+        // Punctuation is not in the table, so the chat appends a note on a second line.
+        assert_eq!(
+            decoded.lines().next(),
+            Some(sentence),
+            "round trip of {sentence:?}"
+        );
+    }
+}
+
+#[test]
 fn a_model_only_touches_colliding_codes() {
     let table = dico();
     // The weights the binary actually ships with.
