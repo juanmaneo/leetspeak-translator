@@ -1,5 +1,7 @@
 # leetspeak-translator
 
+[![CI](https://github.com/juanmaneo/leetspeak-translator/actions/workflows/ci.yml/badge.svg)](https://github.com/juanmaneo/leetspeak-translator/actions/workflows/ci.yml) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 A chat-style translator between plain text and the leetspeak dialect of
 [`juan_leet_speak_dico.json`](juan_leet_speak_dico.json), written in Rust with
 [Burn](https://burn.dev).
@@ -75,3 +77,7 @@ cargo test
 
 Non-regression tests only pin collision failures; everything else is
 deterministic table behavior.
+
+## License
+
+Licensed under the [GNU General Public License v3.0 or later](LICENSE).
