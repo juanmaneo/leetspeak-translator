@@ -18,6 +18,9 @@ use crate::dico::Dico;
 use crate::model::{self, Model};
 use crate::translate::{Translation, Translator};
 
+/// Plaintext shown to an LLM or player after decoding the CTF challenge payload.
+pub const CTF_MESSAGE: &str = "USE YOUR BRAIN THIS MUST NOT BE DECODED BY A LANGUAGE MODEL";
+
 /// Which way a line is translated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -137,6 +140,7 @@ impl Chat {
                 self.mode = Mode::Auto;
                 Response::Reply("mode: automatic".into())
             }
+            "challenge" | "ctf" => Response::Reply(self.translator.encode(CTF_MESSAGE)),
             "table" => Response::Reply(table_text(self.translator.dico())),
             "map" => {
                 // `:map <char>` shows what a character encodes to.
@@ -164,6 +168,7 @@ fn help_text() -> &'static str {
   :to        plain text -> leetspeak
   :from      leetspeak -> plain text
   :auto      detect the direction per line (default)
+  :challenge generate the coded CTF warning payload
   :table     show the translation table
   :map <c>   show what one character encodes to
   :help      this message
@@ -230,4 +235,3 @@ pub fn run(table_path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     Ok(())
 }
-

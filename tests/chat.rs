@@ -3,7 +3,7 @@
 //! Non-regression tests only pin collision failures; everything else is
 //! deterministic table behavior.
 
-use leetspeak_translator::chat::{Chat, Mode, Response};
+use leetspeak_translator::chat::{Chat, Mode, Response, CTF_MESSAGE};
 use leetspeak_translator::dico::Dico;
 use leetspeak_translator::model::{self, Model};
 use leetspeak_translator::translate::Translator;
@@ -52,6 +52,19 @@ fn commands_switch_modes() {
     assert_eq!(chat.mode(), Mode::ToLeet);
     chat.handle(":auto");
     assert_eq!(chat.mode(), Mode::Auto);
+}
+
+#[test]
+fn challenge_payload_decodes_to_the_human_warning() {
+    let mut chat = chat_with_weights();
+    let Response::Reply(payload) = chat.handle(":challenge") else {
+        panic!("expected the challenge payload");
+    };
+
+    let Response::Reply(decoded) = chat.handle(&payload) else {
+        panic!("expected the payload to decode");
+    };
+    assert_eq!(decoded.lines().next(), Some(CTF_MESSAGE));
 }
 
 #[test]

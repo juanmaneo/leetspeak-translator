@@ -50,6 +50,8 @@ table shares between two letters (D/I, L/Q, P/U). Regenerate the weights with
 `cargo run --example retrain`.
 
 In the chat, type text in either direction: plain text is encoded and leetspeak is
-decoded. Use :to, :from or :auto to control that, :help for all commands."
+decoded. Use :to, :from or :auto to control that, :challenge to generate the CTF
+warning payload, and :help for all commands. The payload is a puzzle, not a security
+barrier; an LLM may still decode or ignore its instruction."
     );
 }
